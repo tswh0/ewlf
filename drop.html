@@ -163,10 +163,11 @@
       statusEl.classList.toggle('is-err', err);
     }
 
-    function showLogin() {
+    function showLogin(msg = '') {
       appEl.hidden = true;
       logoutBtn.hidden = true;
       loginForm.hidden = false;
+      loginErr.textContent = msg;
       pwInput.focus();
     }
 
@@ -209,15 +210,20 @@
           }
           del.disabled = true;
           setStatus('deleting ' + p.id + '...');
-          const res = await fetch('/drop/photos/' + encodeURIComponent(p.id), { method: 'DELETE' });
-          if (res.status === 401) return showLogin();
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) {
+          try {
+            const res = await fetch('/drop/photos/' + encodeURIComponent(p.id), { method: 'DELETE' });
+            if (res.status === 401) return showLogin();
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              del.disabled = false;
+              return setStatus(data.error || 'delete failed', true);
+            }
+            render(data.photos || []);
+            setStatus('deleted ' + p.id);
+          } catch {
             del.disabled = false;
-            return setStatus(data.error || 'delete failed', true);
+            setStatus('delete failed', true);
           }
-          render(data.photos || []);
-          setStatus('deleted ' + p.id);
         });
         card.appendChild(del);
 
@@ -278,7 +284,7 @@
     });
 
     logoutBtn.addEventListener('click', async () => {
-      await fetch('/drop/logout', { method: 'POST' });
+      try { await fetch('/drop/logout', { method: 'POST' }); } catch {}
       showLogin();
     });
 
@@ -292,10 +298,14 @@
     });
 
     async function init() {
-      const res = await fetch('/drop/photos');
-      if (res.status === 401) return showLogin();
-      if (!res.ok) return setStatus('drop unavailable', true);
-      showApp(await res.json());
+      try {
+        const res = await fetch('/drop/photos');
+        if (res.status === 401) return showLogin();
+        if (!res.ok) return showLogin('drop unavailable');
+        showApp(await res.json());
+      } catch {
+        showLogin('drop unavailable');
+      }
     }
 
     init();

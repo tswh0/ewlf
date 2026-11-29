@@ -24,6 +24,7 @@ let activeIndex = -1;
 let activeSlot = 0;
 let navToken = 0;
 let closeToken = 0;
+let impressumToken = 0;
 let closing = false;
 let entered = false;
 let transitionLockUntil = 0;
@@ -38,10 +39,6 @@ let lastTrigger = null;
 let pushedHistory = false;
 const decodedCache = new Map();
 const decodedReady = new Set();
-
-function fullUrl(item) {
-  return item.full;
-}
 
 function syncHash(id, push) {
   const hash = id ? `#${encodeURIComponent(id)}` : '';
@@ -225,9 +222,10 @@ function preloadImage(url, priority) {
 }
 
 function preloadNeighbors(index) {
+  if (photos.length <= 1) return;
   [-1, 1, 2].forEach((delta) => {
     const item = photos[(index + delta + photos.length) % photos.length];
-    if (item) preloadImage(fullUrl(item), 'low');
+    if (item) preloadImage(item.full, 'low');
   });
 }
 
@@ -247,9 +245,10 @@ function swapLightboxImage(url, alt, token) {
 }
 
 function showPhoto(index, push) {
+  if (!photos.length) return;
   activeIndex = (index + photos.length) % photos.length;
   const item = photos[activeIndex];
-  const url = fullUrl(item);
+  const url = item.full;
   const token = ++navToken;
   syncHash(item.id, push);
   lbMeta.textContent = [item.location, item.year].filter(Boolean).join(' · ');
@@ -333,15 +332,17 @@ function closeLightbox(fromPop) {
 }
 
 function openImpressum() {
-  if (impressum.open) return;
-  impressum.showModal();
+  impressumToken++;
+  if (!impressum.open) impressum.showModal();
   requestAnimationFrame(() => impressum.classList.add('is-open'));
 }
 
 function closeImpressum() {
   if (!impressum.open) return;
+  const token = ++impressumToken;
   impressum.classList.remove('is-open');
   const finish = () => {
+    if (token !== impressumToken) return;
     if (impressum.open) impressum.close();
     impressumOpen.focus();
   };
@@ -373,7 +374,7 @@ function renderGrid() {
     if (item.thumbSrcset) img.dataset.srcset = item.thumbSrcset;
 
     btn.appendChild(img);
-    const warm = () => preloadImage(fullUrl(item), 'high');
+    const warm = () => preloadImage(item.full, 'high');
     btn.addEventListener('pointerenter', warm, { passive: true });
     btn.addEventListener('touchstart', warm, { passive: true });
     btn.addEventListener('click', () => openLightbox(index, btn, true));
@@ -393,8 +394,8 @@ brandBtn.addEventListener('click', () => {
 scrollHint.addEventListener('click', enterGallery);
 
 lbClose.addEventListener('click', () => closeLightbox(false));
-lbPrev.addEventListener('click', () => showPhoto(activeIndex - 1, false));
-lbNext.addEventListener('click', () => showPhoto(activeIndex + 1, false));
+lbPrev.addEventListener('click', () => { if (photos.length > 1) showPhoto(activeIndex - 1, false); });
+lbNext.addEventListener('click', () => { if (photos.length > 1) showPhoto(activeIndex + 1, false); });
 
 lightbox.addEventListener('click', (event) => {
   if (event.target === lightbox) closeLightbox(false);
@@ -417,8 +418,8 @@ impressum.addEventListener('cancel', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (lightbox.open) {
-    if (event.key === 'ArrowLeft') showPhoto(activeIndex - 1, false);
-    else if (event.key === 'ArrowRight') showPhoto(activeIndex + 1, false);
+    if (photos.length > 1 && event.key === 'ArrowLeft') showPhoto(activeIndex - 1, false);
+    else if (photos.length > 1 && event.key === 'ArrowRight') showPhoto(activeIndex + 1, false);
     return;
   }
   if (!entered && (event.key === 'ArrowDown' || event.key === 'PageDown' || event.key === ' ')) {
@@ -465,7 +466,7 @@ lightbox.addEventListener('touchend', (event) => {
       lbStage.style.transform = '';
       lightbox.style.opacity = '';
     }
-  } else if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+  } else if (photos.length > 1 && Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
     showPhoto(activeIndex + (dx < 0 ? 1 : -1), false);
   }
   dragAxis = null;

@@ -182,9 +182,14 @@ async def drop_login(request: Request) -> Response:
 
     ip = _client_ip(request)
     now = time.monotonic()
-    recent = [t for t in _login_failures.get(ip, []) if now - t < RATE_WINDOW]
+    for k in list(_login_failures):
+        kept = [t for t in _login_failures[k] if now - t < RATE_WINDOW]
+        if kept:
+            _login_failures[k] = kept
+        else:
+            _login_failures.pop(k, None)
+    recent = _login_failures.get(ip, [])
     if len(recent) >= RATE_LIMIT:
-        _login_failures[ip] = recent
         retry_after = max(1, int(RATE_WINDOW - (now - recent[0])))
         return JSONResponse(
             {"error": "too many attempts"},
@@ -237,7 +242,10 @@ async def drop_upload(request: Request) -> Response:
     if err:
         return err
 
-    form = await request.form()
+    try:
+        form = await request.form()
+    except Exception:
+        return JSONResponse({"error": "invalid form data"}, status_code=400)
     files = form.getlist("files")
     if not files:
         return JSONResponse({"error": "no files provided"}, status_code=400)
@@ -251,15 +259,20 @@ async def drop_upload(request: Request) -> Response:
         chunks: list[bytes] = []
         size = 0
         too_large = False
-        while True:
-            chunk = await item.read(1024 * 1024)
-            if not chunk:
-                break
-            size += len(chunk)
-            if size > MAX_UPLOAD_BYTES:
-                too_large = True
-                break
-            chunks.append(chunk)
+        try:
+            while True:
+                chunk = await item.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    too_large = True
+                    break
+                chunks.append(chunk)
+        finally:
+            close = getattr(item, "close", None)
+            if close:
+                await close()
         if too_large:
             errors.append(f"{filename}: exceeds 25 MB limit")
             continue

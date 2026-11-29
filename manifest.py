@@ -226,7 +226,8 @@ def _build_unlocked() -> dict:
                     optimize=True,
                     **icc_kw,
                 )
-        except Exception:
+        except Exception as exc:
+            print(f"manifest skip {src.name}: {exc}", flush=True)
             continue
 
         entry = {
