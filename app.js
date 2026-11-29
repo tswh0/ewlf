@@ -22,6 +22,8 @@ let manifestPromise = null;
 let activeIndex = -1;
 let activeSlot = 0;
 let navToken = 0;
+let closeToken = 0;
+let closing = false;
 let entered = false;
 let transitionLockUntil = 0;
 let scrollArmed = false;
@@ -82,7 +84,8 @@ function loadTileImage(tile, priority) {
 }
 
 function armScrollLoading() {
-  if (scrollArmed) return;
+  const tiles = gallery.querySelectorAll('.tile');
+  if (scrollArmed || !tiles.length) return;
   scrollArmed = true;
 
   observer = new IntersectionObserver((entries) => {
@@ -94,16 +97,23 @@ function armScrollLoading() {
     }
   }, { rootMargin: '240px 0px' });
 
-  gallery.querySelectorAll('.tile').forEach((tile) => observer.observe(tile));
+  tiles.forEach((tile) => observer.observe(tile));
 }
 
 function renderError() {
-  if (gallery.childElementCount) return;
-  const msg = document.createElement('p');
-  msg.className = 'gallery-error';
-  msg.setAttribute('role', 'status');
-  msg.textContent = "couldn't load photos.";
-  gallery.appendChild(msg);
+  scrollArmed = false;
+  if (gallery.querySelector('.tile')) return;
+  gallery.replaceChildren();
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'gallery-error';
+  btn.setAttribute('role', 'status');
+  btn.textContent = "couldn't load photos — retry";
+  btn.addEventListener('click', () => {
+    gallery.replaceChildren();
+    ensureManifest().then(() => armScrollLoading());
+  });
+  gallery.appendChild(btn);
 }
 
 function ensureManifest() {
@@ -129,15 +139,18 @@ function enterGallery() {
   if (entered) return;
   entered = true;
   transitionLockUntil = Date.now() + 850;
+  const fromHint = document.activeElement === scrollHint;
+  scrollHint.inert = true;
   galleryPage.inert = false;
   brandBtn.disabled = false;
   document.body.classList.remove('is-landing');
   document.body.classList.add('is-gallery');
   window.scrollTo(0, 0);
+  if (fromHint) brandBtn.focus({ preventScroll: true });
   ensureManifest().then(() => armScrollLoading());
 }
 
-function openFromHash() {
+function openFromHash(fromPop = false) {
   const raw = window.location.hash.slice(1);
   if (!raw) return;
   let id = raw;
@@ -145,7 +158,10 @@ function openFromHash() {
   enterGallery();
   ensureManifest().then(() => {
     const idx = photos.findIndex((p) => p.id === id);
-    if (idx !== -1) openLightbox(idx, null, false);
+    if (idx === -1) return;
+    if (fromPop && history.state && history.state.lightbox) pushedHistory = true;
+    const tile = gallery.querySelector(`.tile[data-index="${idx}"]`);
+    openLightbox(idx, tile, false);
   });
 }
 
@@ -198,12 +214,15 @@ function preloadImage(url, priority) {
     if (priority) img.fetchPriority = priority;
     img.onload = () => {
       if (img.decode) {
-        img.decode().then(() => resolve(url), () => resolve(url));
+        img.decode().then(() => resolve(true), () => resolve(true));
       } else {
-        resolve(url);
+        resolve(true);
       }
     };
-    img.onerror = () => resolve(url);
+    img.onerror = () => {
+      decodedCache.delete(url);
+      resolve(false);
+    };
     img.src = url;
   });
   decodedCache.set(url, promise);
@@ -217,6 +236,20 @@ function preloadNeighbors(index) {
   });
 }
 
+function swapLightboxImage(url, alt, token) {
+  const nextSlot = activeSlot ^ 1;
+  const nextImg = lbImgs[nextSlot];
+  const prevImg = lbImgs[activeSlot];
+  nextImg.src = url;
+  nextImg.alt = alt;
+  requestAnimationFrame(() => {
+    if (token !== navToken || !lightbox.open) return;
+    nextImg.classList.add('is-active');
+    prevImg.classList.remove('is-active');
+    activeSlot = nextSlot;
+  });
+}
+
 function showPhoto(index, push) {
   activeIndex = (index + photos.length) % photos.length;
   const item = photos[activeIndex];
@@ -227,23 +260,27 @@ function showPhoto(index, push) {
   lbCounter.textContent = `${String(activeIndex + 1).padStart(2, '0')} / ${String(photos.length).padStart(2, '0')}`;
   preloadNeighbors(activeIndex);
 
-  preloadImage(url, 'high').then(() => {
-    if (token !== navToken || !lightbox.open) return;
-    const nextSlot = activeSlot ^ 1;
-    const nextImg = lbImgs[nextSlot];
-    const prevImg = lbImgs[activeSlot];
-    nextImg.src = url;
-    nextImg.alt = item.alt;
-    requestAnimationFrame(() => {
-      if (token !== navToken) return;
-      nextImg.classList.add('is-active');
-      prevImg.classList.remove('is-active');
-      activeSlot = nextSlot;
-    });
+  if (!decodedCache.has(url)) {
+    const tileImg = gallery.querySelector(`.tile[data-index="${activeIndex}"] img`);
+    const thumbSrc = (tileImg && tileImg.complete && tileImg.currentSrc) ? tileImg.currentSrc : item.src;
+    if (thumbSrc) {
+      const cur = lbImgs[activeSlot];
+      cur.src = thumbSrc;
+      cur.alt = item.alt;
+      cur.classList.add('is-active');
+      lbImgs[activeSlot ^ 1].classList.remove('is-active');
+    }
+  }
+
+  preloadImage(url, 'high').then((ok) => {
+    if (!ok || token !== navToken || !lightbox.open) return;
+    swapLightboxImage(url, item.alt, token);
   });
 }
 
 function openLightbox(index, trigger, push = true) {
+  closeToken++;
+  closing = false;
   lastTrigger = trigger || null;
   lbStage.classList.remove('is-dragging');
   lbStage.style.transform = '';
@@ -253,20 +290,26 @@ function openLightbox(index, trigger, push = true) {
   if (!wasOpen) {
     lightbox.showModal();
     requestAnimationFrame(() => lightbox.classList.add('is-open'));
+  } else {
+    lightbox.classList.add('is-open');
   }
   showPhoto(index, push && !wasOpen);
 }
 
 function finishCloseLightbox() {
+  const token = ++closeToken;
   navToken++;
   lbStage.classList.remove('is-dragging');
   lightbox.style.opacity = '';
   lightbox.classList.remove('is-open');
   const finish = () => {
+    if (token !== closeToken) return;
+    closing = false;
     if (lightbox.open) lightbox.close();
     lbStage.style.transform = '';
     lbImgs.forEach((img) => img.classList.remove('is-active'));
-    if (lastTrigger) lastTrigger.focus();
+    const target = lastTrigger || gallery.querySelector(`.tile[data-index="${activeIndex}"]`);
+    if (target) target.focus();
   };
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     finish();
@@ -277,13 +320,20 @@ function finishCloseLightbox() {
 
 function closeLightbox(fromPop) {
   if (!lightbox.open) return;
-  if (!fromPop && pushedHistory) {
-    pushedHistory = false;
-    history.back();
+  if (!fromPop) {
+    if (closing) return;
+    closing = true;
+    if (pushedHistory) {
+      pushedHistory = false;
+      history.back();
+      return;
+    }
+    syncHash('', false);
+    finishCloseLightbox();
     return;
   }
   pushedHistory = false;
-  if (!fromPop) syncHash('', false);
+  closing = true;
   finishCloseLightbox();
 }
 
@@ -443,7 +493,7 @@ window.addEventListener('popstate', () => {
   if (!window.location.hash) {
     if (lightbox.open) closeLightbox(true);
   } else {
-    openFromHash();
+    openFromHash(true);
   }
 });
 
@@ -453,7 +503,7 @@ window.addEventListener('touchmove', onLandingTouchMove, { passive: false });
 window.addEventListener('scroll', onGalleryScroll, { passive: true });
 
 if (window.location.hash.length > 1) {
-  openFromHash();
+  openFromHash(false);
 } else if ('requestIdleCallback' in window) {
   requestIdleCallback(() => ensureManifest(), { timeout: 2000 });
 } else {
