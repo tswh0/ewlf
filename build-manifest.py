@@ -4,6 +4,7 @@ import re
 import time
 import urllib.parse
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from PIL import Image, ImageOps
 
@@ -87,14 +88,19 @@ def reverse_geocode(lat: float, lon: float) -> str | None:
     return result
 
 
-def extract_meta(img: Image.Image) -> tuple[str | None, str | None]:
+def extract_meta(img: Image.Image, fallback_ts: float) -> tuple[str | None, str | None, float]:
     year = None
     location = None
+    ts = fallback_ts
     exif = img.getexif()
     exif_ifd = exif.get_ifd(0x8769) if exif else {}
     dt = exif_ifd.get(36867) or exif.get(306)
     if isinstance(dt, str) and len(dt) >= 4 and dt[:4].isdigit():
         year = dt[:4]
+        try:
+            ts = datetime.strptime(dt[:19], "%Y:%m:%d %H:%M:%S").timestamp()
+        except ValueError:
+            pass
     desc = exif.get(270)
     if isinstance(desc, str) and desc.strip():
         location = desc.strip()
@@ -113,7 +119,7 @@ def extract_meta(img: Image.Image) -> tuple[str | None, str | None]:
         coords = extract_gps(exif)
         if coords:
             location = reverse_geocode(*coords)
-    return year, location
+    return year, location, ts
 
 
 def avg_color(img: Image.Image) -> str:
@@ -140,7 +146,7 @@ def main() -> None:
     for src in files:
         stem = re.sub(r"[^a-zA-Z0-9_-]+", "-", src.stem).strip("-") or "photo"
         with Image.open(src) as raw:
-            year, location = extract_meta(raw)
+            year, location, ts = extract_meta(raw, src.stat().st_mtime)
             img = ImageOps.exif_transpose(raw).convert("RGB")
             w, h = img.size
             bg = avg_color(img)
@@ -171,10 +177,12 @@ def main() -> None:
                 entry["year"] = year
             if location:
                 entry["location"] = location
-            entries.append(entry)
+            entries.append((ts, stem, entry))
 
-    MANIFEST.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"Built {len(entries)} photos into {MANIFEST}")
+    entries.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    ordered = [item[2] for item in entries]
+    MANIFEST.write_text(json.dumps(ordered, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Built {len(ordered)} photos into {MANIFEST}")
 
 
 if __name__ == "__main__":
