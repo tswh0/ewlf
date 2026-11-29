@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from starlette.applications import Starlette
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
 import manifest
@@ -35,6 +35,27 @@ STATIC_FILES = {
     "robots.txt",
     "sitemap.xml",
 }
+
+CSP_PUBLIC = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self'; font-src 'none'; object-src 'none'; base-uri 'none'; "
+    "frame-ancestors 'none'; form-action 'self'"
+)
+CSP_DROP = (
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self'; font-src 'none'; object-src 'none'; base-uri 'none'; "
+    "frame-ancestors 'none'; form-action 'self'"
+)
+
+_ASSET_HASH = {
+    name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()[:8]
+    for name in ("style.css", "app.js")
+}
+_INDEX_HTML = (
+    (ROOT / "index.html").read_text(encoding="utf-8")
+    .replace('href="style.css"', f'href="style.css?v={_ASSET_HASH["style.css"]}"')
+    .replace('src="app.js"', f'src="app.js?v={_ASSET_HASH["app.js"]}"')
+)
 
 _login_failures: dict[str, list[float]] = {}
 
@@ -106,10 +127,13 @@ def _require_auth(request: Request) -> Response | None:
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
+        is_drop = request.url.path.startswith("/drop")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "same-origin")
         response.headers.setdefault("X-Frame-Options", "DENY")
-        if request.url.path.startswith("/drop"):
+        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        response.headers.setdefault("Content-Security-Policy", CSP_DROP if is_drop else CSP_PUBLIC)
+        if is_drop:
             response.headers["X-Robots-Tag"] = "noindex, nofollow"
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -131,14 +155,20 @@ async def healthz(_request: Request) -> Response:
 
 
 async def index(_request: Request) -> Response:
-    return FileResponse(ROOT / "index.html", headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(_INDEX_HTML, headers={"Cache-Control": "no-cache"})
 
 
 async def static_root(request: Request) -> Response:
     name = request.path_params["name"]
     if name not in STATIC_FILES:
         return Response(status_code=404)
-    return FileResponse(ROOT / name)
+    if name in _ASSET_HASH and request.query_params.get("v") == _ASSET_HASH[name]:
+        cc = "public, max-age=31536000, immutable"
+    elif name in ("robots.txt", "sitemap.xml"):
+        cc = "public, max-age=86400"
+    else:
+        cc = "public, max-age=2592000"
+    return FileResponse(ROOT / name, headers={"Cache-Control": cc})
 
 
 async def photos_json(_request: Request) -> Response:
