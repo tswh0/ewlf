@@ -20,8 +20,8 @@ Minimal personal landing page with a scroll-triggered photography gallery. Stati
        root * /var/www/ewlf
        encode zstd gzip
 
-       @originals path /photos/originals/*
-       respond @originals 404
+       @hidden path /.* /*/.* /photos/originals/* /build-manifest.py /README.md /LICENSE /docs/* /__pycache__/*
+       respond @hidden 404
 
        @photos path /photos/*
        header @photos Cache-Control "public, max-age=31536000, immutable"
