@@ -310,6 +310,12 @@ body.is-gallery .gallery-page {
   height: 100%;
   padding: 56px 16px;
   pointer-events: none;
+  transition: transform 200ms var(--ease-enter);
+  will-change: transform;
+}
+
+.lb-stage.is-dragging {
+  transition: none;
 }
 
 .lb-img {

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import hashlib
 import json
 import re
 import time
@@ -128,6 +129,18 @@ def avg_color(img: Image.Image) -> str:
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
+def output_files_for(stem: str, digest: str) -> list[Path]:
+    tag = f"{stem}-{digest}"
+    return [
+        THUMBS_DIR / f"{tag}-360.avif",
+        THUMBS_DIR / f"{tag}-360.webp",
+        THUMBS_DIR / f"{tag}-720.avif",
+        THUMBS_DIR / f"{tag}-720.webp",
+        FULL_DIR / f"{tag}.avif",
+        FULL_DIR / f"{tag}.webp",
+    ]
+
+
 def main() -> None:
     if not ORIGINALS_DIR.exists():
         ORIGINALS_DIR.mkdir(parents=True, exist_ok=True)
@@ -137,14 +150,37 @@ def main() -> None:
     THUMBS_DIR.mkdir(parents=True, exist_ok=True)
     FULL_DIR.mkdir(parents=True, exist_ok=True)
 
+    existing: dict[tuple[str, str], dict] = {}
+    if MANIFEST.exists():
+        try:
+            for item in json.loads(MANIFEST.read_text(encoding="utf-8")):
+                if isinstance(item, dict) and item.get("id") and item.get("hash"):
+                    existing[(item["id"], item["hash"])] = item
+        except Exception:
+            pass
+
     files = sorted(
         p for p in ORIGINALS_DIR.iterdir()
         if p.is_file() and p.suffix.lower() in EXTENSIONS
     )
     entries = []
+    kept_files: set[Path] = set()
+    built_count = 0
+    cached_count = 0
 
     for src in files:
         stem = re.sub(r"[^a-zA-Z0-9_-]+", "-", src.stem).strip("-") or "photo"
+        digest = hashlib.sha256(src.read_bytes()).hexdigest()[:8]
+        tag = f"{stem}-{digest}"
+        outs = output_files_for(stem, digest)
+        cached = existing.get((stem, digest))
+
+        if cached and all(p.exists() for p in outs):
+            kept_files.update(outs)
+            entries.append((float(cached.get("ts", 0.0)), stem, cached))
+            cached_count += 1
+            continue
+
         with Image.open(src) as raw:
             year, location, ts = extract_meta(raw, src.stat().st_mtime)
             img = ImageOps.exif_transpose(raw).convert("RGB")
@@ -153,36 +189,47 @@ def main() -> None:
 
             for size in (360, 720):
                 sq = ImageOps.fit(img, (size, size), Image.Resampling.LANCZOS)
-                sq.save(THUMBS_DIR / f"{stem}-{size}.avif", format="AVIF", quality=58, speed=6)
-                sq.save(THUMBS_DIR / f"{stem}-{size}.webp", format="WEBP", quality=78, method=6)
+                sq.save(THUMBS_DIR / f"{tag}-{size}.avif", format="AVIF", quality=58, speed=6)
+                sq.save(THUMBS_DIR / f"{tag}-{size}.webp", format="WEBP", quality=78, method=6)
 
             full_img = img.copy()
             full_img.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
-            full_img.save(FULL_DIR / f"{stem}.avif", format="AVIF", quality=68, speed=6)
-            full_img.save(FULL_DIR / f"{stem}.webp", format="WEBP", quality=82, method=6)
+            full_img.save(FULL_DIR / f"{tag}.avif", format="AVIF", quality=68, speed=6)
+            full_img.save(FULL_DIR / f"{tag}.webp", format="WEBP", quality=82, method=6)
 
             entry = {
                 "id": stem,
+                "hash": digest,
+                "ts": ts,
                 "width": w,
                 "height": h,
                 "bg": bg,
-                "thumbAvif": f"photos/thumbs/{stem}-360.avif 360w, photos/thumbs/{stem}-720.avif 720w",
-                "thumbWebp": f"photos/thumbs/{stem}-360.webp 360w, photos/thumbs/{stem}-720.webp 720w",
-                "src": f"photos/thumbs/{stem}-720.webp",
-                "fullAvif": f"photos/full/{stem}.avif",
-                "full": f"photos/full/{stem}.webp",
+                "thumbAvif": f"photos/thumbs/{tag}-360.avif 360w, photos/thumbs/{tag}-720.avif 720w",
+                "thumbWebp": f"photos/thumbs/{tag}-360.webp 360w, photos/thumbs/{tag}-720.webp 720w",
+                "src": f"photos/thumbs/{tag}-720.webp",
+                "fullAvif": f"photos/full/{tag}.avif",
+                "full": f"photos/full/{tag}.webp",
                 "alt": location or stem.replace("-", " "),
             }
             if year:
                 entry["year"] = year
             if location:
                 entry["location"] = location
+            kept_files.update(outs)
             entries.append((ts, stem, entry))
+            built_count += 1
+
+    removed = 0
+    for folder in (THUMBS_DIR, FULL_DIR):
+        for stale in folder.iterdir():
+            if stale.is_file() and stale not in kept_files:
+                stale.unlink()
+                removed += 1
 
     entries.sort(key=lambda item: (item[0], item[1]), reverse=True)
     ordered = [item[2] for item in entries]
     MANIFEST.write_text(json.dumps(ordered, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"Built {len(ordered)} photos into {MANIFEST}")
+    print(f"Manifest updated: {built_count} built, {cached_count} cached, {removed} stale removed ({len(ordered)} total).")
 
 
 if __name__ == "__main__":
