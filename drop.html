@@ -278,6 +278,8 @@
         }
         pwInput.value = '';
         await init();
+      } catch {
+        loginErr.textContent = 'login failed';
       } finally {
         loginBtn.disabled = false;
       }

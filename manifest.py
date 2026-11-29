@@ -27,6 +27,7 @@ MANIFEST = DATA_DIR / "photos.json"
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 RENDER_VERSION = b"v3"
+Image.MAX_IMAGE_PIXELS = 80_000_000
 XMP_CITY = re.compile(rb"<photoshop:City>([^<]+)</photoshop:City>")
 XMP_COUNTRY = re.compile(rb"<photoshop:Country>([^<]+)</photoshop:Country>")
 
@@ -36,7 +37,7 @@ _last_geo_req = 0.0
 
 
 def sanitize_stem(name: str) -> str:
-    return re.sub(r"[^a-zA-Z0-9_-]+", "-", name).strip("-") or "photo"
+    return re.sub(r"[^a-zA-Z0-9_-]+", "-", name).strip("-")[:80].strip("-") or "photo"
 
 
 def _dms_to_deg(dms, ref: str) -> float | None:
@@ -98,10 +99,10 @@ def reverse_geocode(lat: float, lon: float) -> str | None:
             parts = [p for p in (city, country) if p]
             if parts:
                 result = ", ".join(parts)
+        _geo_cache[key] = result
     except Exception:
-        result = None
+        return None
 
-    _geo_cache[key] = result
     return result
 
 
@@ -112,10 +113,11 @@ def extract_meta(img: Image.Image, fallback_ts: float) -> tuple[str | None, str 
     exif = img.getexif()
     exif_ifd = exif.get_ifd(0x8769) if exif else {}
     dt = exif_ifd.get(36867) or exif.get(306)
-    if isinstance(dt, str) and len(dt) >= 4 and dt[:4].isdigit():
-        year = dt[:4]
+    if isinstance(dt, str) and len(dt) >= 19:
         try:
-            ts = datetime.strptime(dt[:19], "%Y:%m:%d %H:%M:%S").timestamp()
+            parsed = datetime.strptime(dt[:19], "%Y:%m:%d %H:%M:%S")
+            year = str(parsed.year)
+            ts = parsed.timestamp()
         except ValueError:
             pass
     desc = exif.get(270)
@@ -197,7 +199,7 @@ def _build_unlocked() -> dict:
         try:
             with Image.open(src) as raw:
                 year, location, ts = extract_meta(raw, src.stat().st_mtime)
-                icc_profile = raw.info.get("icc_profile")
+                icc_profile = raw.info.get("icc_profile") if raw.mode in ("RGB", "RGBA", "RGBa", "RGBX") else None
                 img = ImageOps.exif_transpose(raw).convert("RGB")
                 w, h = img.size
                 bg = avg_color(img)
@@ -215,9 +217,8 @@ def _build_unlocked() -> dict:
                         **icc_kw,
                     )
 
-                full_img = img.copy()
-                full_img.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
-                full_img.save(
+                img.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
+                img.save(
                     FULL_DIR / f"{tag}.jpg",
                     format="JPEG",
                     quality=92,
@@ -296,7 +297,8 @@ def save_original(filename: str, raw_bytes: bytes) -> tuple[str, str]:
     except Exception as exc:
         raise ValueError("invalid image file") from exc
 
-    digest = hashlib.sha256(raw_bytes).hexdigest()[:8]
+    full_hash = hashlib.sha256(raw_bytes).hexdigest()
+    digest = full_hash[:8]
     base = sanitize_stem(Path(filename).stem)
 
     with BUILD_LOCK:
@@ -304,7 +306,7 @@ def save_original(filename: str, raw_bytes: bytes) -> tuple[str, str]:
         for existing in ORIGINALS_DIR.iterdir():
             if not existing.is_file() or existing.suffix.lower() not in EXTENSIONS:
                 continue
-            if hashlib.sha256(existing.read_bytes()).hexdigest()[:8] == digest:
+            if hashlib.sha256(existing.read_bytes()).hexdigest() == full_hash:
                 return sanitize_stem(existing.stem), "duplicate"
 
         stem = base

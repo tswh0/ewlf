@@ -16,7 +16,7 @@ services:
     security_opt:
       - no-new-privileges:true
     tmpfs:
-      - /tmp
+      - /tmp:size=64m,noexec,nosuid
     mem_limit: 512m
     cpus: 2.0
     pids_limit: 64

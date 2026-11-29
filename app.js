@@ -33,6 +33,7 @@ let observer = null;
 let landTouchY = 0;
 let touchStartX = 0;
 let touchStartY = 0;
+let touchActive = false;
 let dragAxis = null;
 let dragDy = 0;
 let lastTrigger = null;
@@ -374,9 +375,9 @@ function renderGrid() {
     if (item.thumbSrcset) img.dataset.srcset = item.thumbSrcset;
 
     btn.appendChild(img);
-    const warm = () => preloadImage(item.full, 'high');
-    btn.addEventListener('pointerenter', warm, { passive: true });
-    btn.addEventListener('touchstart', warm, { passive: true });
+    btn.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'mouse') preloadImage(item.full, 'high');
+    }, { passive: true });
     btn.addEventListener('click', () => openLightbox(index, btn, true));
     frag.appendChild(btn);
   });
@@ -429,16 +430,23 @@ document.addEventListener('keydown', (event) => {
 });
 
 lightbox.addEventListener('touchstart', (event) => {
-  if (event.touches.length !== 1) return;
+  if (event.touches.length !== 1) {
+    touchActive = false;
+    return;
+  }
   const touch = event.touches[0];
   touchStartX = touch.clientX;
   touchStartY = touch.clientY;
+  touchActive = true;
   dragAxis = null;
   dragDy = 0;
 }, { passive: true });
 
 lightbox.addEventListener('touchmove', (event) => {
-  if (event.touches.length !== 1) return;
+  if (!touchActive || event.touches.length !== 1) {
+    touchActive = false;
+    return;
+  }
   const touch = event.touches[0];
   const dx = touch.clientX - touchStartX;
   const dy = touch.clientY - touchStartY;
@@ -455,6 +463,15 @@ lightbox.addEventListener('touchmove', (event) => {
 }, { passive: false });
 
 lightbox.addEventListener('touchend', (event) => {
+  if (!touchActive) {
+    lbStage.classList.remove('is-dragging');
+    lbStage.style.transform = '';
+    lightbox.style.opacity = '';
+    dragAxis = null;
+    dragDy = 0;
+    return;
+  }
+  touchActive = false;
   const touch = event.changedTouches[0];
   const dx = touch.clientX - touchStartX;
   const dy = touch.clientY - touchStartY;

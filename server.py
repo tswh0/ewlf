@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import hmac
+import json
 import os
 import re
 import time
@@ -19,8 +20,10 @@ ROOT = manifest.ROOT
 COOKIE_NAME = "ewlf_drop"
 COOKIE_TTL = 30 * 86400
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_LOGIN_BYTES = 4096
 RATE_WINDOW = 300
 RATE_LIMIT = 5
+RATE_MAX_IPS = 1024
 
 SAFE_FILE = re.compile(r"^[a-zA-Z0-9._-]+$")
 SAFE_ID = re.compile(r"^[a-zA-Z0-9_-]+$")
@@ -55,19 +58,16 @@ def _verify_token(token: str, password: str) -> bool:
     if not token or "." not in token:
         return False
     exp_str, sig = token.split(".", 1)
-    if not exp_str.isdigit() or int(exp_str) < int(time.time()):
+    if not (exp_str.isascii() and exp_str.isdigit()) or int(exp_str) < int(time.time()):
         return False
     expected = hmac.new(_signing_key(password), exp_str.encode("ascii"), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(sig, expected)
+    return hmac.compare_digest(sig.encode("utf-8"), expected.encode("ascii"))
 
 
 def _client_ip(request: Request) -> str:
-    real = request.headers.get("x-real-ip")
-    if real:
-        return real.strip()
     fwd = request.headers.get("x-forwarded-for")
     if fwd:
-        return fwd.split(",")[0].strip()
+        return fwd.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
 
@@ -180,16 +180,28 @@ async def drop_login(request: Request) -> Response:
     if not _origin_ok(request):
         return JSONResponse({"error": "forbidden origin"}, status_code=403)
 
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw) > MAX_LOGIN_BYTES:
+            return JSONResponse({"error": "payload too large"}, status_code=413)
+
     ip = _client_ip(request)
     now = time.monotonic()
-    for k in list(_login_failures):
-        kept = [t for t in _login_failures[k] if now - t < RATE_WINDOW]
-        if kept:
-            _login_failures[k] = kept
-        else:
-            _login_failures.pop(k, None)
-    recent = _login_failures.get(ip, [])
+    if len(_login_failures) > 256:
+        for k in list(_login_failures):
+            kept = [t for t in _login_failures[k] if now - t < RATE_WINDOW]
+            if kept:
+                _login_failures[k] = kept
+            else:
+                _login_failures.pop(k, None)
+        if len(_login_failures) > RATE_MAX_IPS:
+            for k in list(_login_failures)[: len(_login_failures) - RATE_MAX_IPS]:
+                _login_failures.pop(k, None)
+
+    recent = [t for t in _login_failures.get(ip, []) if now - t < RATE_WINDOW]
     if len(recent) >= RATE_LIMIT:
+        _login_failures[ip] = recent
         retry_after = max(1, int(RATE_WINDOW - (now - recent[0])))
         return JSONResponse(
             {"error": "too many attempts"},
@@ -198,14 +210,18 @@ async def drop_login(request: Request) -> Response:
         )
 
     try:
-        body = await request.json()
+        body = json.loads(raw.decode("utf-8"))
     except Exception:
+        recent.append(now)
+        _login_failures[ip] = recent
+        print(f"drop login failed: {ip}", flush=True)
         return JSONResponse({"error": "invalid payload"}, status_code=400)
 
     candidate = str(body.get("password", "")) if isinstance(body, dict) else ""
-    if not hmac.compare_digest(candidate, pw):
+    if not hmac.compare_digest(candidate.encode("utf-8"), pw.encode("utf-8")):
         recent.append(now)
         _login_failures[ip] = recent
+        print(f"drop login failed: {ip}", flush=True)
         return JSONResponse({"error": "wrong password"}, status_code=401)
 
     _login_failures.pop(ip, None)
@@ -243,10 +259,10 @@ async def drop_upload(request: Request) -> Response:
         return err
 
     try:
-        form = await request.form()
+        form = await request.form(max_files=50, max_part_size=MAX_UPLOAD_BYTES)
     except Exception:
         return JSONResponse({"error": "invalid form data"}, status_code=400)
-    files = form.getlist("files")
+    files = [item for item in form.getlist("files") if hasattr(item, "read")]
     if not files:
         return JSONResponse({"error": "no files provided"}, status_code=400)
 
