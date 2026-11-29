@@ -26,6 +26,7 @@ FULL_DIR = DATA_DIR / "photos" / "full"
 MANIFEST = DATA_DIR / "photos.json"
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
+RENDER_VERSION = b"v2"
 XMP_CITY = re.compile(rb"<photoshop:City>([^<]+)</photoshop:City>")
 XMP_COUNTRY = re.compile(rb"<photoshop:Country>([^<]+)</photoshop:Country>")
 
@@ -185,7 +186,7 @@ def _build_unlocked() -> dict:
 
     for src in files:
         stem = sanitize_stem(src.stem)
-        digest = hashlib.sha256(src.read_bytes()).hexdigest()[:8]
+        digest = hashlib.sha256(RENDER_VERSION + src.read_bytes()).hexdigest()[:8]
         tag = f"{stem}-{digest}"
         outs = output_files_for(stem, digest)
         cached = existing.get((stem, digest))
@@ -199,19 +200,47 @@ def _build_unlocked() -> dict:
         try:
             with Image.open(src) as raw:
                 year, location, ts = extract_meta(raw, src.stat().st_mtime)
+                icc_profile = raw.info.get("icc_profile")
                 img = ImageOps.exif_transpose(raw).convert("RGB")
                 w, h = img.size
                 bg = avg_color(img)
+                icc_kw = {"icc_profile": icc_profile} if icc_profile else {}
 
                 for size in (360, 720):
                     sq = ImageOps.fit(img, (size, size), Image.Resampling.LANCZOS)
-                    sq.save(THUMBS_DIR / f"{tag}-{size}.avif", format="AVIF", quality=58, speed=6)
-                    sq.save(THUMBS_DIR / f"{tag}-{size}.webp", format="WEBP", quality=78, method=6)
+                    sq.save(
+                        THUMBS_DIR / f"{tag}-{size}.avif",
+                        format="AVIF",
+                        quality=72,
+                        speed=6,
+                        subsampling="4:4:4",
+                        **icc_kw,
+                    )
+                    sq.save(
+                        THUMBS_DIR / f"{tag}-{size}.webp",
+                        format="WEBP",
+                        quality=82,
+                        method=6,
+                        **icc_kw,
+                    )
 
                 full_img = img.copy()
                 full_img.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
-                full_img.save(FULL_DIR / f"{tag}.avif", format="AVIF", quality=68, speed=6)
-                full_img.save(FULL_DIR / f"{tag}.webp", format="WEBP", quality=82, method=6)
+                full_img.save(
+                    FULL_DIR / f"{tag}.avif",
+                    format="AVIF",
+                    quality=82,
+                    speed=6,
+                    subsampling="4:4:4",
+                    **icc_kw,
+                )
+                full_img.save(
+                    FULL_DIR / f"{tag}.webp",
+                    format="WEBP",
+                    quality=88,
+                    method=6,
+                    **icc_kw,
+                )
         except Exception:
             continue
 
