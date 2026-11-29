@@ -3,11 +3,17 @@
 }
 
 :root {
+  color-scheme: light dark;
   --bg: #fff;
+  --top-bar: rgba(255, 255, 255, 0.94);
   --divider: #efefef;
   --ink: #111;
   --muted: #767676;
+  --hint: #a3a3a0;
   --surface: #f4f4f2;
+  --modal-bg: #fff;
+  --modal-backdrop: rgba(17, 17, 17, 0.45);
+  --modal-body: #444;
   --header-h: 72px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
@@ -15,6 +21,21 @@
   --m-image: 600ms;
   --m-image-out: 400ms;
   --m-reveal: 480ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e0e0e;
+    --top-bar: rgba(14, 14, 14, 0.92);
+    --divider: #242424;
+    --ink: #f0f0ee;
+    --muted: #8e8e8a;
+    --hint: #666662;
+    --surface: #1a1a1a;
+    --modal-bg: #161616;
+    --modal-backdrop: rgba(0, 0, 0, 0.72);
+    --modal-body: #b4b4b0;
+  }
 }
 
 * {
@@ -48,7 +69,7 @@ body.is-landing {
   right: 0;
   height: calc(var(--header-h) + env(safe-area-inset-top));
   z-index: 15;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--top-bar);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid transparent;
@@ -110,7 +131,7 @@ body.is-gallery .brand {
   height: 40px;
   border: 0;
   background: transparent;
-  color: #a3a3a0;
+  color: var(--hint);
   cursor: pointer;
   opacity: 1;
   transition: opacity 280ms var(--ease), color 150ms var(--ease);
@@ -397,7 +418,7 @@ body.is-gallery .gallery-page {
   margin: 0;
   padding: 24px;
   border: 0;
-  background: rgba(17, 17, 17, 0.45);
+  background: var(--modal-backdrop);
   opacity: 0;
   transition: opacity 180ms var(--ease);
 }
@@ -418,7 +439,7 @@ body.is-gallery .gallery-page {
 .modal-card {
   width: 100%;
   max-width: 440px;
-  background: var(--bg);
+  background: var(--modal-bg);
   color: var(--ink);
   border: 1px solid var(--divider);
   padding: 24px;
@@ -471,7 +492,7 @@ body.is-gallery .gallery-page {
   gap: 14px;
   font-size: 12px;
   line-height: 1.65;
-  color: #444;
+  color: var(--modal-body);
 }
 
 .modal-body strong {
