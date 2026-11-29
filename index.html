@@ -41,13 +41,13 @@
 </head>
 <body class="is-landing">
   <header class="top-bar" id="top-bar" aria-hidden="true"></header>
-  <h1 class="brand" id="brand">bye</h1>
+  <h1 class="brand" id="brand"><button type="button" class="brand-btn" id="brand-btn" aria-label="Back to top" disabled>bye</button></h1>
 
   <button type="button" class="scroll-hint" id="scroll-hint" aria-label="Enter gallery">
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="square"><path d="M3.5 6L8 10.5L12.5 6"/></svg>
   </button>
 
-  <main class="gallery-page" id="gallery-page" aria-label="Photography">
+  <main class="gallery-page" id="gallery-page" aria-label="Photography" inert>
     <div class="gallery-wrap">
       <div class="gallery" id="gallery"></div>
       <footer class="site-footer">
@@ -70,9 +70,9 @@
     <button type="button" class="lb-btn lb-nav lb-next" id="lb-next" aria-label="Next photo">
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"><path d="M7.5 4l6 6-6 6"/></svg>
     </button>
-    <div class="lb-bar">
-      <div class="lb-meta" id="lb-meta" aria-live="polite"></div>
-      <div class="lb-counter" id="lb-counter" aria-live="polite"></div>
+    <div class="lb-bar" aria-live="polite" aria-atomic="true">
+      <div class="lb-meta" id="lb-meta"></div>
+      <div class="lb-counter" id="lb-counter"></div>
     </div>
   </dialog>
 
@@ -84,7 +84,7 @@
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"><path d="M3 3l10 10M13 3L3 13"/></svg>
         </button>
       </div>
-      <div class="modal-body">
+      <div class="modal-body" lang="de">
         <p><strong>Rein private Website</strong><br>Nicht-kommerzielle Fotogalerie ohne Werbung oder gewerbliche Angebote (freiwillige Angaben analog &sect; 5 DDG).</p>
         <p>Tom Wulf<br>Berlin, Deutschland</p>
         <p><strong>Kontakt</strong><br>E-Mail: contact@ewlf.de</p>
