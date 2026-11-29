@@ -279,6 +279,7 @@ async def drop_upload(request: Request) -> Response:
     stats = None
     if added:
         stats = await asyncio.to_thread(manifest.build_manifest)
+        print(f"drop upload: added={len(added)} skipped={len(skipped)} errors={len(errors)}", flush=True)
 
     return JSONResponse({
         "added": added,
@@ -299,6 +300,7 @@ async def drop_delete(request: Request) -> Response:
     deleted = await asyncio.to_thread(manifest.delete_photo, photo_id)
     if not deleted:
         return JSONResponse({"error": "not found"}, status_code=404)
+    print(f"drop delete: {photo_id}", flush=True)
     return JSONResponse({"deleted": photo_id, "photos": manifest.read_manifest()})
 
 
