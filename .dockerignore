@@ -1,4 +1,5 @@
 .git
+.github
 .gitignore
 .env
 data
@@ -7,5 +8,6 @@ photos
 README.md
 LICENSE
 compose.yaml
+requirements.in
 __pycache__
 *.pyc

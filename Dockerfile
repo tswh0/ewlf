@@ -1,11 +1,12 @@
-FROM python:3.12-slim AS builder
+FROM python:3.12-slim@sha256:6b2095f97e744e050b8151d687b589d5014b5134263a7026d885c62780514772 AS builder
 
 WORKDIR /build
 COPY requirements.txt .
 RUN python -m venv /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
+    && /opt/venv/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: -r requirements.txt \
+    && rm -rf /opt/venv/lib/python*/site-packages/pip* /opt/venv/bin/pip*
 
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:6b2095f97e744e050b8151d687b589d5014b5134263a7026d885c62780514772
 
 RUN groupadd -g 1000 app \
     && useradd -u 1000 -g app -s /usr/sbin/nologin -M app \
