@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="tom's landing page, nothing to see here :)">
+  <link rel="icon" href="favicon.ico" sizes="32x32">
+  <title>tom wulf</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="is-landing">
+  <header class="top-bar" id="top-bar" aria-hidden="true"></header>
+  <h1 class="brand" id="brand">bye</h1>
+
+  <button type="button" class="scroll-hint" id="scroll-hint" aria-label="Enter gallery">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="square"><path d="M3.5 6L8 10.5L12.5 6"/></svg>
+  </button>
+
+  <main class="gallery-page" id="gallery-page" aria-label="Photography">
+    <div class="gallery-wrap">
+      <div class="gallery" id="gallery"></div>
+      <footer class="site-footer">
+        <button type="button" class="footer-btn" id="impressum-open">&copy; tom wulf</button>
+      </footer>
+    </div>
+  </main>
+
+  <dialog class="lightbox" id="lightbox" aria-label="Photo viewer">
+    <button type="button" class="lb-btn lb-close" id="lb-close" aria-label="Close">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"><path d="M4 4l12 12M16 4L4 16"/></svg>
+    </button>
+    <button type="button" class="lb-btn lb-nav lb-prev" id="lb-prev" aria-label="Previous photo">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"><path d="M12.5 4L6.5 10l6 6"/></svg>
+    </button>
+    <figure class="lb-stage">
+      <img class="lb-img" id="lb-img-a" alt="" decoding="async">
+      <img class="lb-img" id="lb-img-b" alt="" decoding="async">
+    </figure>
+    <button type="button" class="lb-btn lb-nav lb-next" id="lb-next" aria-label="Next photo">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"><path d="M7.5 4l6 6-6 6"/></svg>
+    </button>
+    <div class="lb-bar">
+      <div class="lb-meta" id="lb-meta" aria-live="polite"></div>
+      <div class="lb-counter" id="lb-counter" aria-live="polite"></div>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="impressum" aria-labelledby="impressum-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="impressum-title">Impressum</h2>
+        <button type="button" class="modal-close" id="impressum-close" aria-label="Close">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"><path d="M3 3l10 10M13 3L3 13"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p><strong>Rein private Website</strong><br>Nicht-kommerzielle Fotogalerie ohne Werbung oder gewerbliche Angebote (freiwillige Angaben analog &sect; 5 DDG).</p>
+        <p>Tom Wulf<br>Berlin, Deutschland</p>
+        <p><strong>Kontakt</strong><br>E-Mail: contact@ewlf.de</p>
+        <p><strong>Urheberrecht &amp; Bildrechte</strong><br>Alle eigenen Fotografien unterliegen dem deutschen Urheberrecht (&sect;&sect; 2, 72 UrhG). Sollten Sie auf einer Aufnahme erkennbar sein und eine Entfernung w&uuml;nschen (&sect; 22 KunstUrhG / DSGVO), schreiben Sie bitte kurz per E-Mail.</p>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
