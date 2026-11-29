@@ -14,9 +14,26 @@ Minimal personal landing page with a scroll-triggered photography gallery. Stati
    ```bash
    python3 build-manifest.py
    ```
-2. Start the container (binds `127.0.0.1:8080` for a host reverse proxy):
-   ```bash
-   docker compose up -d --build
+2. Serve the directory with Caddy:
+   ```caddyfile
+   ewlf.de {
+       root * /var/www/ewlf
+       encode zstd gzip
+
+       @originals path /photos/originals/*
+       respond @originals 404
+
+       @photos path /photos/*
+       header @photos Cache-Control "public, max-age=31536000, immutable"
+
+       header {
+           X-Content-Type-Options "nosniff"
+           Referrer-Policy "same-origin"
+           X-Frame-Options "DENY"
+       }
+
+       file_server
+   }
    ```
 
 ## Screenshot Credits
