@@ -36,18 +36,11 @@ let dragAxis = null;
 let dragDy = 0;
 let lastTrigger = null;
 let pushedHistory = false;
-let supportsAvif = false;
 const decodedCache = new Map();
 const decodedReady = new Set();
 
-(function detectAvif() {
-  const probe = new Image();
-  probe.onload = () => { supportsAvif = probe.width === 1; };
-  probe.src = 'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAEAAAABAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQ0MAAAAABNjb2xybmNseAACAAIAAYAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgANogQEAwgMg8f8D///8WfhwB8+ErK42A=';
-})();
-
 function fullUrl(item) {
-  return (supportsAvif && item.fullAvif) ? item.fullAvif : item.full;
+  return item.full;
 }
 
 function syncHash(id, push) {
@@ -76,10 +69,6 @@ function loadTileImage(tile, priority) {
     }
   }, { once: true });
 
-  tile.querySelectorAll('source').forEach((source) => {
-    source.sizes = GRID_SIZES;
-    if (source.dataset.srcset) source.srcset = source.dataset.srcset;
-  });
   img.sizes = GRID_SIZES;
   if (img.dataset.srcset) img.srcset = img.dataset.srcset;
   img.src = img.dataset.src;
@@ -375,30 +364,15 @@ function renderGrid() {
     btn.setAttribute('aria-label', item.alt);
     if (item.bg) btn.style.backgroundColor = item.bg;
 
-    const pic = document.createElement('picture');
-    if (item.thumbAvif) {
-      const sAvif = document.createElement('source');
-      sAvif.type = 'image/avif';
-      sAvif.dataset.srcset = item.thumbAvif;
-      pic.appendChild(sAvif);
-    }
-    if (item.thumbWebp) {
-      const sWebp = document.createElement('source');
-      sWebp.type = 'image/webp';
-      sWebp.dataset.srcset = item.thumbWebp;
-      pic.appendChild(sWebp);
-    }
-
     const img = document.createElement('img');
     img.alt = item.alt;
     img.width = 720;
     img.height = 720;
     img.decoding = 'async';
     img.dataset.src = item.src;
-    if (item.thumbWebp) img.dataset.srcset = item.thumbWebp;
+    if (item.thumbSrcset) img.dataset.srcset = item.thumbSrcset;
 
-    pic.appendChild(img);
-    btn.appendChild(pic);
+    btn.appendChild(img);
     const warm = () => preloadImage(fullUrl(item), 'high');
     btn.addEventListener('pointerenter', warm, { passive: true });
     btn.addEventListener('touchstart', warm, { passive: true });

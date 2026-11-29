@@ -16,7 +16,7 @@ Minimal personal landing page with a scroll-triggered photography gallery and a 
    mkdir -p data/photos/originals
    docker compose up -d --build
    ```
-   Any photos placed in `data/photos/originals/` are processed automatically on startup (incremental AVIF/WebP + EXIF strip), or upload/delete directly at `https://ewlf.de/drop`.
+   Any photos placed in `data/photos/originals/` are processed automatically on startup (incremental 4:4:4 JPEG + ICC profile, EXIF stripped), or upload/delete directly at `https://ewlf.de/drop`.
 2. Proxy to `127.0.0.1:8080` from Caddy:
    ```caddyfile
    ewlf.de {

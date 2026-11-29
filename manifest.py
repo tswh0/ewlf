@@ -26,7 +26,7 @@ FULL_DIR = DATA_DIR / "photos" / "full"
 MANIFEST = DATA_DIR / "photos.json"
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
-RENDER_VERSION = b"v2"
+RENDER_VERSION = b"v3"
 XMP_CITY = re.compile(rb"<photoshop:City>([^<]+)</photoshop:City>")
 XMP_COUNTRY = re.compile(rb"<photoshop:Country>([^<]+)</photoshop:Country>")
 
@@ -148,12 +148,9 @@ def avg_color(img: Image.Image) -> str:
 def output_files_for(stem: str, digest: str) -> list[Path]:
     tag = f"{stem}-{digest}"
     return [
-        THUMBS_DIR / f"{tag}-360.avif",
-        THUMBS_DIR / f"{tag}-360.webp",
-        THUMBS_DIR / f"{tag}-720.avif",
-        THUMBS_DIR / f"{tag}-720.webp",
-        FULL_DIR / f"{tag}.avif",
-        FULL_DIR / f"{tag}.webp",
+        THUMBS_DIR / f"{tag}-360.jpg",
+        THUMBS_DIR / f"{tag}-720.jpg",
+        FULL_DIR / f"{tag}.jpg",
     ]
 
 
@@ -209,36 +206,24 @@ def _build_unlocked() -> dict:
                 for size in (360, 720):
                     sq = ImageOps.fit(img, (size, size), Image.Resampling.LANCZOS)
                     sq.save(
-                        THUMBS_DIR / f"{tag}-{size}.avif",
-                        format="AVIF",
-                        quality=72,
-                        speed=6,
-                        subsampling="4:4:4",
-                        **icc_kw,
-                    )
-                    sq.save(
-                        THUMBS_DIR / f"{tag}-{size}.webp",
-                        format="WEBP",
-                        quality=82,
-                        method=6,
+                        THUMBS_DIR / f"{tag}-{size}.jpg",
+                        format="JPEG",
+                        quality=88,
+                        subsampling=0,
+                        progressive=True,
+                        optimize=True,
                         **icc_kw,
                     )
 
                 full_img = img.copy()
                 full_img.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
                 full_img.save(
-                    FULL_DIR / f"{tag}.avif",
-                    format="AVIF",
-                    quality=82,
-                    speed=6,
-                    subsampling="4:4:4",
-                    **icc_kw,
-                )
-                full_img.save(
-                    FULL_DIR / f"{tag}.webp",
-                    format="WEBP",
-                    quality=88,
-                    method=6,
+                    FULL_DIR / f"{tag}.jpg",
+                    format="JPEG",
+                    quality=92,
+                    subsampling=0,
+                    progressive=True,
+                    optimize=True,
                     **icc_kw,
                 )
         except Exception:
@@ -251,11 +236,9 @@ def _build_unlocked() -> dict:
             "width": w,
             "height": h,
             "bg": bg,
-            "thumbAvif": f"photos/thumbs/{tag}-360.avif 360w, photos/thumbs/{tag}-720.avif 720w",
-            "thumbWebp": f"photos/thumbs/{tag}-360.webp 360w, photos/thumbs/{tag}-720.webp 720w",
-            "src": f"photos/thumbs/{tag}-720.webp",
-            "fullAvif": f"photos/full/{tag}.avif",
-            "full": f"photos/full/{tag}.webp",
+            "thumbSrcset": f"photos/thumbs/{tag}-360.jpg 360w, photos/thumbs/{tag}-720.jpg 720w",
+            "src": f"photos/thumbs/{tag}-720.jpg",
+            "full": f"photos/full/{tag}.jpg",
             "alt": location or stem.replace("-", " "),
         }
         if year:
