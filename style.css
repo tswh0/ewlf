@@ -382,6 +382,20 @@ body.is-gallery .gallery-page {
   transition: none;
 }
 
+.lb-placeholder {
+  grid-area: 1 / 1;
+  width: min(92vw, 1120px, calc((100svh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * var(--ar, 1.5)));
+  aspect-ratio: var(--ar, 1.5);
+  background: var(--lb-bg, #1a1a1a);
+  opacity: 0;
+  transition: opacity 150ms var(--ease);
+  pointer-events: none;
+}
+
+.lb-placeholder.is-visible {
+  opacity: 1;
+}
+
 .lb-img {
   grid-area: 1 / 1;
   max-width: min(92vw, 1120px);
@@ -606,6 +620,7 @@ body.is-gallery .gallery-page {
   .tile img.is-loaded,
   .lightbox,
   .lb-stage,
+  .lb-placeholder,
   .lb-img,
   .modal,
   .modal-card {

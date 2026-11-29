@@ -5,6 +5,7 @@ const galleryPage = document.getElementById('gallery-page');
 const gallery = document.getElementById('gallery');
 const lightbox = document.getElementById('lightbox');
 const lbStage = document.getElementById('lb-stage');
+const lbPlaceholder = document.getElementById('lb-placeholder');
 const lbImgs = [document.getElementById('lb-img-a'), document.getElementById('lb-img-b')];
 const lbMeta = document.getElementById('lb-meta');
 const lbCounter = document.getElementById('lb-counter');
@@ -37,6 +38,7 @@ let lastTrigger = null;
 let pushedHistory = false;
 let supportsAvif = false;
 const decodedCache = new Map();
+const decodedReady = new Set();
 
 (function detectAvif() {
   const probe = new Image();
@@ -213,10 +215,14 @@ function preloadImage(url, priority) {
     img.decoding = 'async';
     if (priority) img.fetchPriority = priority;
     img.onload = () => {
-      if (img.decode) {
-        img.decode().then(() => resolve(true), () => resolve(true));
-      } else {
+      const done = () => {
+        decodedReady.add(url);
         resolve(true);
+      };
+      if (img.decode) {
+        img.decode().then(done, done);
+      } else {
+        done();
       }
     };
     img.onerror = () => {
@@ -246,6 +252,7 @@ function swapLightboxImage(url, alt, token) {
     if (token !== navToken || !lightbox.open) return;
     nextImg.classList.add('is-active');
     prevImg.classList.remove('is-active');
+    lbPlaceholder.classList.remove('is-visible');
     activeSlot = nextSlot;
   });
 }
@@ -260,16 +267,14 @@ function showPhoto(index, push) {
   lbCounter.textContent = `${String(activeIndex + 1).padStart(2, '0')} / ${String(photos.length).padStart(2, '0')}`;
   preloadNeighbors(activeIndex);
 
-  if (!decodedCache.has(url)) {
-    const tileImg = gallery.querySelector(`.tile[data-index="${activeIndex}"] img`);
-    const thumbSrc = (tileImg && tileImg.complete && tileImg.currentSrc) ? tileImg.currentSrc : item.src;
-    if (thumbSrc) {
-      const cur = lbImgs[activeSlot];
-      cur.src = thumbSrc;
-      cur.alt = item.alt;
-      cur.classList.add('is-active');
-      lbImgs[activeSlot ^ 1].classList.remove('is-active');
-    }
+  if (!decodedReady.has(url)) {
+    const ar = (item.width && item.height) ? item.width / item.height : 1.5;
+    lbPlaceholder.style.setProperty('--ar', String(ar));
+    lbPlaceholder.style.setProperty('--lb-bg', item.bg || '#1a1a1a');
+    lbPlaceholder.classList.add('is-visible');
+    lbImgs.forEach((img) => img.classList.remove('is-active'));
+  } else {
+    lbPlaceholder.classList.remove('is-visible');
   }
 
   preloadImage(url, 'high').then((ok) => {
@@ -308,6 +313,7 @@ function finishCloseLightbox() {
     if (lightbox.open) lightbox.close();
     lbStage.style.transform = '';
     lbImgs.forEach((img) => img.classList.remove('is-active'));
+    lbPlaceholder.classList.remove('is-visible');
     const target = lastTrigger || gallery.querySelector(`.tile[data-index="${activeIndex}"]`);
     if (target) target.focus();
   };
@@ -393,6 +399,9 @@ function renderGrid() {
 
     pic.appendChild(img);
     btn.appendChild(pic);
+    const warm = () => preloadImage(fullUrl(item), 'high');
+    btn.addEventListener('pointerenter', warm, { passive: true });
+    btn.addEventListener('touchstart', warm, { passive: true });
     btn.addEventListener('click', () => openLightbox(index, btn, true));
     frag.appendChild(btn);
   });
