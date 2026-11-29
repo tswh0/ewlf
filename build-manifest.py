@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 import json
 import re
+import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from PIL import Image, ImageOps
 
@@ -13,6 +16,75 @@ MANIFEST = ROOT / "photos.json"
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 XMP_CITY = re.compile(rb"<photoshop:City>([^<]+)</photoshop:City>")
 XMP_COUNTRY = re.compile(rb"<photoshop:Country>([^<]+)</photoshop:Country>")
+
+_geo_cache: dict[tuple[float, float], str | None] = {}
+_last_geo_req = 0.0
+
+
+def _dms_to_deg(dms, ref: str) -> float | None:
+    try:
+        d, m, s = (float(x) for x in dms)
+    except (TypeError, ValueError):
+        return None
+    val = d + m / 60.0 + s / 3600.0
+    if str(ref).upper() in ("S", "W"):
+        val = -val
+    return val
+
+
+def extract_gps(exif: Image.Exif) -> tuple[float, float] | None:
+    gps = exif.get_ifd(0x8825) if exif else {}
+    if not gps:
+        return None
+    lat = _dms_to_deg(gps.get(2), gps.get(1, "N"))
+    lon = _dms_to_deg(gps.get(4), gps.get(3, "E"))
+    if lat is None or lon is None:
+        return None
+    return lat, lon
+
+
+def reverse_geocode(lat: float, lon: float) -> str | None:
+    global _last_geo_req
+    key = (round(lat, 2), round(lon, 2))
+    if key in _geo_cache:
+        return _geo_cache[key]
+
+    wait = 1.1 - (time.monotonic() - _last_geo_req)
+    if wait > 0:
+        time.sleep(wait)
+
+    query = urllib.parse.urlencode({
+        "format": "jsonv2",
+        "lat": f"{lat:.5f}",
+        "lon": f"{lon:.5f}",
+        "zoom": "10",
+        "accept-language": "en",
+    })
+    req = urllib.request.Request(
+        f"https://nominatim.openstreetmap.org/reverse?{query}",
+        headers={"User-Agent": "ewlf-gallery-builder/1.0 (https://ewlf.de)"},
+    )
+    result = None
+    try:
+        _last_geo_req = time.monotonic()
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            addr = json.loads(resp.read().decode("utf-8")).get("address", {})
+            city = (
+                addr.get("city")
+                or addr.get("town")
+                or addr.get("village")
+                or addr.get("municipality")
+                or addr.get("county")
+            )
+            country = addr.get("country")
+            parts = [p for p in (city, country) if p]
+            if parts:
+                result = ", ".join(parts)
+    except Exception:
+        result = None
+
+    _geo_cache[key] = result
+    return result
 
 
 def extract_meta(img: Image.Image) -> tuple[str | None, str | None]:
@@ -37,6 +109,10 @@ def extract_meta(img: Image.Image) -> tuple[str | None, str | None]:
         ]
         if parts:
             location = ", ".join(parts)
+    if not location:
+        coords = extract_gps(exif)
+        if coords:
+            location = reverse_geocode(*coords)
     return year, location
 
 
