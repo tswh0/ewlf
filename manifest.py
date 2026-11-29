@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 import hashlib
+import io
 import json
+import os
 import re
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -9,18 +12,30 @@ from datetime import datetime
 from pathlib import Path
 from PIL import Image, ImageOps
 
-ROOT = Path(__file__).resolve().parent
-ORIGINALS_DIR = ROOT / "photos" / "originals"
-THUMBS_DIR = ROOT / "photos" / "thumbs"
-FULL_DIR = ROOT / "photos" / "full"
-MANIFEST = ROOT / "photos.json"
+try:
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+except ImportError:
+    pass
 
-EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+ROOT = Path(__file__).resolve().parent
+DATA_DIR = Path(os.environ.get("DATA_DIR", str(ROOT / "data")))
+ORIGINALS_DIR = DATA_DIR / "photos" / "originals"
+THUMBS_DIR = DATA_DIR / "photos" / "thumbs"
+FULL_DIR = DATA_DIR / "photos" / "full"
+MANIFEST = DATA_DIR / "photos.json"
+
+EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 XMP_CITY = re.compile(rb"<photoshop:City>([^<]+)</photoshop:City>")
 XMP_COUNTRY = re.compile(rb"<photoshop:Country>([^<]+)</photoshop:Country>")
 
+BUILD_LOCK = threading.Lock()
 _geo_cache: dict[tuple[float, float], str | None] = {}
 _last_geo_req = 0.0
+
+
+def sanitize_stem(name: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9_-]+", "-", name).strip("-") or "photo"
 
 
 def _dms_to_deg(dms, ref: str) -> float | None:
@@ -141,14 +156,14 @@ def output_files_for(stem: str, digest: str) -> list[Path]:
     ]
 
 
-def main() -> None:
-    if not ORIGINALS_DIR.exists():
-        ORIGINALS_DIR.mkdir(parents=True, exist_ok=True)
-        print(f"Drop source images into {ORIGINALS_DIR} and re-run.")
-        return
-
+def _ensure_dirs() -> None:
+    ORIGINALS_DIR.mkdir(parents=True, exist_ok=True)
     THUMBS_DIR.mkdir(parents=True, exist_ok=True)
     FULL_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _build_unlocked() -> dict:
+    _ensure_dirs()
 
     existing: dict[tuple[str, str], dict] = {}
     if MANIFEST.exists():
@@ -169,7 +184,7 @@ def main() -> None:
     cached_count = 0
 
     for src in files:
-        stem = re.sub(r"[^a-zA-Z0-9_-]+", "-", src.stem).strip("-") or "photo"
+        stem = sanitize_stem(src.stem)
         digest = hashlib.sha256(src.read_bytes()).hexdigest()[:8]
         tag = f"{stem}-{digest}"
         outs = output_files_for(stem, digest)
@@ -181,43 +196,46 @@ def main() -> None:
             cached_count += 1
             continue
 
-        with Image.open(src) as raw:
-            year, location, ts = extract_meta(raw, src.stat().st_mtime)
-            img = ImageOps.exif_transpose(raw).convert("RGB")
-            w, h = img.size
-            bg = avg_color(img)
+        try:
+            with Image.open(src) as raw:
+                year, location, ts = extract_meta(raw, src.stat().st_mtime)
+                img = ImageOps.exif_transpose(raw).convert("RGB")
+                w, h = img.size
+                bg = avg_color(img)
 
-            for size in (360, 720):
-                sq = ImageOps.fit(img, (size, size), Image.Resampling.LANCZOS)
-                sq.save(THUMBS_DIR / f"{tag}-{size}.avif", format="AVIF", quality=58, speed=6)
-                sq.save(THUMBS_DIR / f"{tag}-{size}.webp", format="WEBP", quality=78, method=6)
+                for size in (360, 720):
+                    sq = ImageOps.fit(img, (size, size), Image.Resampling.LANCZOS)
+                    sq.save(THUMBS_DIR / f"{tag}-{size}.avif", format="AVIF", quality=58, speed=6)
+                    sq.save(THUMBS_DIR / f"{tag}-{size}.webp", format="WEBP", quality=78, method=6)
 
-            full_img = img.copy()
-            full_img.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
-            full_img.save(FULL_DIR / f"{tag}.avif", format="AVIF", quality=68, speed=6)
-            full_img.save(FULL_DIR / f"{tag}.webp", format="WEBP", quality=82, method=6)
+                full_img = img.copy()
+                full_img.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
+                full_img.save(FULL_DIR / f"{tag}.avif", format="AVIF", quality=68, speed=6)
+                full_img.save(FULL_DIR / f"{tag}.webp", format="WEBP", quality=82, method=6)
+        except Exception:
+            continue
 
-            entry = {
-                "id": stem,
-                "hash": digest,
-                "ts": ts,
-                "width": w,
-                "height": h,
-                "bg": bg,
-                "thumbAvif": f"photos/thumbs/{tag}-360.avif 360w, photos/thumbs/{tag}-720.avif 720w",
-                "thumbWebp": f"photos/thumbs/{tag}-360.webp 360w, photos/thumbs/{tag}-720.webp 720w",
-                "src": f"photos/thumbs/{tag}-720.webp",
-                "fullAvif": f"photos/full/{tag}.avif",
-                "full": f"photos/full/{tag}.webp",
-                "alt": location or stem.replace("-", " "),
-            }
-            if year:
-                entry["year"] = year
-            if location:
-                entry["location"] = location
-            kept_files.update(outs)
-            entries.append((ts, stem, entry))
-            built_count += 1
+        entry = {
+            "id": stem,
+            "hash": digest,
+            "ts": ts,
+            "width": w,
+            "height": h,
+            "bg": bg,
+            "thumbAvif": f"photos/thumbs/{tag}-360.avif 360w, photos/thumbs/{tag}-720.avif 720w",
+            "thumbWebp": f"photos/thumbs/{tag}-360.webp 360w, photos/thumbs/{tag}-720.webp 720w",
+            "src": f"photos/thumbs/{tag}-720.webp",
+            "fullAvif": f"photos/full/{tag}.avif",
+            "full": f"photos/full/{tag}.webp",
+            "alt": location or stem.replace("-", " "),
+        }
+        if year:
+            entry["year"] = year
+        if location:
+            entry["location"] = location
+        kept_files.update(outs)
+        entries.append((ts, stem, entry))
+        built_count += 1
 
     removed = 0
     for folder in (THUMBS_DIR, FULL_DIR):
@@ -228,9 +246,81 @@ def main() -> None:
 
     entries.sort(key=lambda item: (item[0], item[1]), reverse=True)
     ordered = [item[2] for item in entries]
-    MANIFEST.write_text(json.dumps(ordered, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"Manifest updated: {built_count} built, {cached_count} cached, {removed} stale removed ({len(ordered)} total).")
+    tmp = MANIFEST.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(ordered, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, MANIFEST)
+    return {
+        "built": built_count,
+        "cached": cached_count,
+        "removed": removed,
+        "total": len(ordered),
+    }
+
+
+def build_manifest() -> dict:
+    with BUILD_LOCK:
+        return _build_unlocked()
+
+
+def read_manifest() -> list[dict]:
+    if not MANIFEST.exists():
+        return []
+    try:
+        data = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def save_original(filename: str, raw_bytes: bytes) -> tuple[str, str]:
+    ext = Path(filename).suffix.lower()
+    if ext not in EXTENSIONS:
+        raise ValueError(f"unsupported file type: {ext or 'none'}")
+
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as probe:
+            probe.load()
+    except Exception as exc:
+        raise ValueError("invalid image file") from exc
+
+    digest = hashlib.sha256(raw_bytes).hexdigest()[:8]
+    base = sanitize_stem(Path(filename).stem)
+
+    with BUILD_LOCK:
+        _ensure_dirs()
+        for existing in ORIGINALS_DIR.iterdir():
+            if not existing.is_file() or existing.suffix.lower() not in EXTENSIONS:
+                continue
+            if hashlib.sha256(existing.read_bytes()).hexdigest()[:8] == digest:
+                return sanitize_stem(existing.stem), "duplicate"
+
+        stem = base
+        if any(sanitize_stem(p.stem) == stem for p in ORIGINALS_DIR.iterdir() if p.is_file()):
+            stem = f"{base}-{digest}"
+        dest = ORIGINALS_DIR / f"{stem}{ext}"
+        tmp = dest.with_suffix(dest.suffix + ".tmp")
+        tmp.write_bytes(raw_bytes)
+        os.replace(tmp, dest)
+        return stem, "added"
+
+
+def delete_photo(photo_id: str) -> bool:
+    target = sanitize_stem(photo_id)
+    with BUILD_LOCK:
+        _ensure_dirs()
+        deleted = False
+        for p in list(ORIGINALS_DIR.iterdir()):
+            if p.is_file() and p.suffix.lower() in EXTENSIONS and sanitize_stem(p.stem) == target:
+                p.unlink()
+                deleted = True
+        if deleted:
+            _build_unlocked()
+        return deleted
 
 
 if __name__ == "__main__":
-    main()
+    stats = build_manifest()
+    print(
+        f"Manifest updated: {stats['built']} built, {stats['cached']} cached, "
+        f"{stats['removed']} stale removed ({stats['total']} total)."
+    )

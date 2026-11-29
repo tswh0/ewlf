@@ -1,0 +1,11 @@
+.git
+.gitignore
+.env
+data
+docs
+photos
+README.md
+LICENSE
+compose.yaml
+__pycache__
+*.pyc

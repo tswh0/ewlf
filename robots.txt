@@ -38,6 +38,7 @@ Disallow: /
 
 User-agent: *
 Allow: /
+Disallow: /drop
 Disallow: /photos/originals/
 
 Sitemap: https://ewlf.de/sitemap.xml

@@ -1,6 +1,6 @@
 # ewlf.de
 
-Minimal personal landing page with a scroll-triggered photography gallery. Static HTML, CSS, and vanilla JS served by Caddy.
+Minimal personal landing page with a scroll-triggered photography gallery and a password-protected `/drop` uploader. Runs as a single rootless container.
 
 ## Preview
 
@@ -10,29 +10,18 @@ Minimal personal landing page with a scroll-triggered photography gallery. Stati
 
 ## Usage
 
-1. Drop source images into `photos/originals/` and generate AVIF/WebP thumbnails + `photos.json` (requires Python + Pillow):
+1. Set a password for `/drop` in `.env` and start the container:
    ```bash
-   python3 build-manifest.py
+   echo 'DROP_PASSWORD=change-me' > .env
+   mkdir -p data/photos/originals
+   docker compose up -d --build
    ```
-2. Serve the directory with Caddy:
+   Any photos placed in `data/photos/originals/` are processed automatically on startup (incremental AVIF/WebP + EXIF strip), or upload/delete directly at `https://ewlf.de/drop`.
+2. Proxy to `127.0.0.1:8080` from Caddy:
    ```caddyfile
    ewlf.de {
-       root * /var/www/ewlf
        encode zstd gzip
-
-       @hidden path /.* /*/.* /photos/originals/* /build-manifest.py /README.md /LICENSE /docs/* /__pycache__/*
-       respond @hidden 404
-
-       @photos path /photos/*
-       header @photos Cache-Control "public, max-age=31536000, immutable"
-
-       header {
-           X-Content-Type-Options "nosniff"
-           Referrer-Policy "same-origin"
-           X-Frame-Options "DENY"
-       }
-
-       file_server
+       reverse_proxy 127.0.0.1:8080
    }
    ```
 
